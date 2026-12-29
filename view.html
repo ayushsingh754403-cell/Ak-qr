@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QR Content Viewer</title>
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    .viewer-shell {
+      width: 100%;
+      max-width: 560px;
+      margin: 0 auto;
+      padding: 20px 14px 36px;
+    }
+
+    .viewer-card {
+      background: var(--surface-card, #ffffff);
+      border: 1.5px solid var(--border-soft, #f1c6cb);
+      border-radius: var(--radius-card, 18px);
+      padding: 20px 18px;
+      box-shadow: var(--shadow-card, 0 8px 24px rgba(136, 19, 34, 0.08));
+    }
+
+    .viewer-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 5px 12px;
+      border-radius: var(--radius-pill, 999px);
+      background: var(--surface-pill, #fdebed);
+      color: var(--accent-primary, #b91c2c);
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+
+    .viewer-title {
+      margin: 0 0 8px;
+      font-size: 1.35rem;
+      font-weight: 800;
+      color: var(--text-main, #2d1216);
+    }
+
+    .viewer-meta {
+      margin: 0 0 16px;
+      font-size: 0.84rem;
+      color: var(--text-muted, #7c4d53);
+      word-break: break-word;
+    }
+
+    .viewer-body {
+      padding: 16px;
+      border-radius: var(--radius-box, 12px);
+      background: var(--surface-soft, #fff7f8);
+      border: 1.5px solid var(--border-soft, #f1c6cb);
+      margin-bottom: 16px;
+      overflow: hidden;
+    }
+
+    .viewer-text {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 1rem;
+      line-height: 1.6;
+      color: var(--text-main, #2d1216);
+    }
+
+    .viewer-media-img {
+      display: block;
+      width: 100%;
+      max-height: 520px;
+      object-fit: contain;
+      border-radius: 10px;
+      background: #ffffff;
+    }
+
+    .viewer-media-video {
+      display: block;
+      width: 100%;
+      max-height: 460px;
+      border-radius: 10px;
+      background: #000000;
+    }
+
+    .viewer-pdf-frame {
+      display: block;
+      width: 100%;
+      height: 460px;
+      border: 1px solid var(--border-soft, #f1c6cb);
+      border-radius: 10px;
+      background: #ffffff;
+    }
+
+    .viewer-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .viewer-link-btn {
+      display: block;
+      text-align: center;
+      text-decoration: none;
+    }
+
+    .viewer-error {
+      padding: 14px;
+      border-radius: 10px;
+      background: #fff1f2;
+      border: 1px solid #fda4af;
+      color: #881322;
+      font-size: 0.92rem;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body class="theme-light-red">
+  <div class="viewer-shell">
+    <header class="top-card">
+      <h1 class="brand-title">QR Code Generator</h1>
+      <p class="brand-subtitle">Shared QR Content Viewer</p>
+    </header>
+
+    <main class="viewer-card" aria-live="polite">
+      <span id="typeBadge" class="viewer-badge">Loading</span>
+      <h2 id="contentTitle" class="viewer-title">Opening Shared Content</h2>
+      <p id="contentMeta" class="viewer-meta">Checking link parameters...</p>
+
+      <div id="contentBody" class="viewer-body">
+        <p class="viewer-text">Please wait...</p>
+      </div>
+
+      <div class="viewer-actions">
+        <a id="openExternalBtn" class="primary-btn viewer-link-btn" href="#" target="_blank" rel="noopener noreferrer" hidden>
+          Open Original Link
+        </a>
+        <button id="copyLinkBtn" type="button" class="secondary-btn">
+          Copy Viewer Link
+        </button>
+        <a class="secondary-btn viewer-link-btn" href="index.html">
+          Create Another QR Code
+        </a>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      CREATED BY AYUSH KUMAR SINGH
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const params = new URLSearchParams(window.location.search);
+      const id = (params.get("id") || "").trim();
+      const typeParam = (params.get("t") || "").trim().toLowerCase();
+      const rawUrlParam = (params.get("u") || "").trim();
+      const rawDataParam = (params.get("d") || "").trim();
+      const phoneParam = (params.get("p") || "").replace(/[^\d]/g, "");
+      const msgParam = (params.get("m") || "").trim();
+
+      const typeBadge = document.getElementById("typeBadge");
+      const contentTitle = document.getElementById("contentTitle");
+      const contentMeta = document.getElementById("contentMeta");
+      const contentBody = document.getElementById("contentBody");
+      const openExternalBtn = document.getElementById("openExternalBtn");
+      const copyLinkBtn = document.getElementById("copyLinkBtn");
+
+      copyLinkBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(window.location.href);
+          copyLinkBtn.textContent = "Viewer Link Copied";
+        } catch (_) {
+          copyLinkBtn.textContent = "Copy Failed";
+        }
+      });
+
+      const payload = resolvePayload();
+      if (!payload) {
+        renderError("No content found for this QR link. It may have expired or was opened on another device without encoded data.");
+        return;
+      }
+
+      renderPayload(payload);
+
+      function resolvePayload() {
+        if (id) {
+          try {
+            const cached = localStorage.getItem(`qr_view_${id}`);
+            if (cached) {
+              const parsed = JSON.parse(cached);
+              if (parsed && parsed.type) return parsed;
+            }
+          } catch (_) {
+            // Ignore storage errors
+          }
+        }
+
+        if (rawDataParam) {
+          const decoded = fromBase64Url(rawDataParam);
+          if (decoded) {
+            try {
+              const parsed = JSON.parse(decoded);
+              if (parsed && parsed.type) return parsed;
+            } catch (_) {
+              return { type: "text", value: decoded };
+            }
+          }
+        }
+
+        if (typeParam === "whatsapp" || phoneParam || msgParam) {
+          return {
+            type: "whatsapp",
+            phone: phoneParam,
+            message: msgParam
+          };
+        }
+
+        if (rawUrlParam && isSafeHttpUrl(rawUrlParam)) {
+          return {
+            type: typeParam || "url",
+            value: rawUrlParam
+          };
+        }
+
+        return null;
+      }
+
+      function renderPayload(payload) {
+        const type = (payload.type || "text").toLowerCase();
+        typeBadge.textContent = type.toUpperCase();
+        contentMeta.textContent = id ? `Reference ID: ${id}` : "Direct encoded link";
+        contentBody.innerHTML = "";
+
+        if (type === "text") {
+          contentTitle.textContent = "Text Message";
+          const p = document.createElement("p");
+          p.className = "viewer-text";
+          p.textContent = payload.value || "";
+          contentBody.appendChild(p);
+          return;
+        }
+
+        if (type === "whatsapp") {
+          contentTitle.textContent = "WhatsApp Message";
+          const waUrl = buildWhatsAppUrl(payload.phone || "", payload.message || "");
+          const p = document.createElement("p");
+          p.className = "viewer-text";
+          p.textContent = payload.message
+            ? `Phone: ${payload.phone || "Not specified"}\nMessage: ${payload.message}`
+            : `Phone: ${payload.phone || "Not specified"}`;
+          contentBody.appendChild(p);
+          showExternalButton(waUrl, "Open in WhatsApp");
+          return;
+        }
+
+        const safeUrl = isSafeHttpUrl(payload.value) ? payload.value : "";
+        if (!safeUrl) {
+          renderError("Invalid or unsafe destination URL.");
+          return;
+        }
+
+        if (type === "image") {
+          contentTitle.textContent = "Shared Image";
+          const img = document.createElement("img");
+          img.className = "viewer-media-img";
+          img.src = safeUrl;
+          img.alt = "Shared QR image";
+          img.loading = "eager";
+          img.onerror = () => renderError("Unable to load image from the hosted URL.");
+          contentBody.appendChild(img);
+          showExternalButton(safeUrl, "Open Full Image");
+          return;
+        }
+
+        if (type === "video") {
+          contentTitle.textContent = "Shared Video";
+          const video = document.createElement("video");
+          video.className = "viewer-media-video";
+          video.src = safeUrl;
+          video.controls = true;
+          video.playsInline = true;
+          video.preload = "metadata";
+          video.addEventListener("loadedmetadata", () => {
+            if (Number.isFinite(video.duration) && video.duration > 20) {
+              contentMeta.textContent = `Duration: ${video.duration.toFixed(1)}s (Note: Limit 20 seconds only)`;
+            }
+          });
+          contentBody.appendChild(video);
+          showExternalButton(safeUrl, "Open Video File");
+          return;
+        }
+
+        if (type === "pdf") {
+          contentTitle.textContent = "Shared PDF Document";
+          const iframe = document.createElement("iframe");
+          iframe.className = "viewer-pdf-frame";
+          iframe.src = safeUrl;
+          iframe.title = "Shared PDF document";
+          contentBody.appendChild(iframe);
+          showExternalButton(safeUrl, "Open PDF in New Tab");
+          return;
+        }
+
+        contentTitle.textContent = "Destination Link";
+        const p = document.createElement("p");
+        p.className = "viewer-text";
+        p.textContent = safeUrl;
+        contentBody.appendChild(p);
+        showExternalButton(safeUrl, "Visit Website");
+      }
+
+      function showExternalButton(url, label) {
+        if (!isSafeHttpUrl(url)) return;
+        openExternalBtn.href = url;
+        openExternalBtn.textContent = label;
+        openExternalBtn.hidden = false;
+      }
+
+      function renderError(message) {
+        typeBadge.textContent = "UNAVAILABLE";
+        contentTitle.textContent = "Content Not Found";
+        contentBody.innerHTML = "";
+        const div = document.createElement("div");
+        div.className = "viewer-error";
+        div.textContent = message;
+        contentBody.appendChild(div);
+      }
+
+      function buildWhatsAppUrl(phone, message) {
+        const cleanPhone = String(phone || "").replace(/[^\d]/g, "");
+        const base = cleanPhone ? `https://wa.me/${cleanPhone}` : "https://wa.me/";
+        if (!message) return base;
+        return `${base}?text=${encodeURIComponent(message)}`;
+      }
+
+      function isSafeHttpUrl(url) {
+        try {
+          const parsed = new URL(url);
+          return parsed.protocol === "https:" || parsed.protocol === "http:";
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function fromBase64Url(input) {
+        try {
+          const normalized = input.replace(/-/g, "+").replace(/_/g, "/");
+          const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+          const binary = atob(padded);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) {
+            bytes[i] = binary.charCodeAt(i);
+          }
+          return new TextDecoder().decode(bytes);
+        } catch (_) {
+          return "";
+        }
+      }
+    })();
+  </script>
+</body>
+</html>
+
